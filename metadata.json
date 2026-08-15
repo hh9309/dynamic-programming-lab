@@ -1,0 +1,6 @@
+{
+  "name": "动态规划与多阶段决策实验室",
+  "description": "多阶段决策过程建模、贝尔曼方程可视化推导、DP状态填表动画沙盒、空间压缩演化与AI方程诊断全功能实验平台",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
