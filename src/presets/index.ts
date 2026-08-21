@@ -70,67 +70,274 @@ export const knapsackPreset: DPProblemPreset = {
     },
   ],
   pythonCode: {
-    iterative2D: `# 0-1 / 完全背包 二维自底向上标准迭代
+    iterative2D: `"""
+0-1 背包与完全背包问题：二维自底向上标准动态规划 (2D Tabulation)
+支持独立复制并在本地 Python 3.8+ / NumPy 环境中直接执行
+"""
 import numpy as np
+from typing import List, Tuple
 
-def knapsack_2d(weights, values, W, mode="01"):
+def knapsack_2d(weights: List[int], values: List[int], capacity: int, mode: str = "01") -> Tuple[int, List[dict], np.ndarray]:
+    """
+    二维标准动态规划求解背包问题
+    :param weights: 各物品重量列表 [w_1, w_2, ..., w_N]
+    :param values: 各物品价值列表 [v_1, v_2, ..., v_N]
+    :param capacity: 背包最大承重 W
+    :param mode: "01" (0-1背包) 或 "complete" (完全背包)
+    :return: (最优总价值, 最优决策路径列表, 二维DP状态矩阵)
+    """
     N = len(weights)
-    dp = np.zeros((N + 1, W + 1), dtype=int)
+    W = capacity
+    # dp[i][w]: 前 i 件物品在背包剩余容量为 w 时的最大价值
+    dp = np.zeros((N + 1, W + 1), dtype=np.int64)
     
+    # 状态转移递推
     for i in range(1, N + 1):
         w_i = weights[i - 1]
         v_i = values[i - 1]
         for w in range(W + 1):
-            # 不选第 i 件
+            # 基础决策：不装入第 i 件物品
             dp[i][w] = dp[i - 1][w]
-            # 选第 i 件
+            # 决策分支：装入第 i 件物品
             if w >= w_i:
                 if mode == "01":
+                    # 0-1背包：依赖上一阶段 i-1 的子问题解
                     dp[i][w] = max(dp[i][w], dp[i - 1][w - w_i] + v_i)
-                else: # complete
+                else:
+                    # 完全背包：依赖当前阶段 i 的子问题解（允许重复装入）
                     dp[i][w] = max(dp[i][w], dp[i][w - w_i] + v_i)
                     
-    return dp[N][W], dp`,
-    rolling1D: `# 空间压缩：一维滚动数组实现 (0-1背包必须逆序，完全背包必须正序)
-def knapsack_1d(weights, values, W, mode="01"):
-    dp = [0] * (W + 1)
-    for w_i, v_i in zip(weights, values):
+    # 逆向回溯最优决策路径
+    optimal_decisions = []
+    cur_w = W
+    for i in range(N, 0, -1):
+        w_i = weights[i - 1]
+        v_i = values[i - 1]
         if mode == "01":
-            # 逆序遍历，防止同一物品在同一阶段被复用
-            for w in range(W, w_i - 1, -1):
-                dp[w] = max(dp[w], dp[w - w_i] + v_i)
+            if cur_w >= w_i and dp[i][cur_w] == dp[i - 1][cur_w - w_i] + v_i and dp[i][cur_w] != dp[i - 1][cur_w]:
+                optimal_decisions.append({
+                    "item_index": i,
+                    "weight": w_i,
+                    "value": v_i,
+                    "action": f"装入物品 {i}",
+                    "remaining_capacity_after": cur_w - w_i
+                })
+                cur_w -= w_i
+            else:
+                optimal_decisions.append({
+                    "item_index": i,
+                    "weight": w_i,
+                    "value": v_i,
+                    "action": f"放弃物品 {i}",
+                    "remaining_capacity_after": cur_w
+                })
+        else: # complete knapsack
+            count = 0
+            while cur_w >= w_i and dp[i][cur_w] == dp[i][cur_w - w_i] + v_i and dp[i][cur_w] != dp[i - 1][cur_w]:
+                count += 1
+                cur_w -= w_i
+            if count > 0:
+                optimal_decisions.append({
+                    "item_index": i,
+                    "count": count,
+                    "action": f"装入物品 {i} 共 {count} 件",
+                    "remaining_capacity_after": cur_w
+                })
+            else:
+                optimal_decisions.append({
+                    "item_index": i,
+                    "count": 0,
+                    "action": f"放弃物品 {i}",
+                    "remaining_capacity_after": cur_w
+                })
+                
+    optimal_decisions.reverse()
+    return int(dp[N][W]), optimal_decisions, dp
+
+if __name__ == "__main__":
+    # --- 测试案例输入 ---
+    test_weights = [2, 3, 4, 5]
+    test_values = [3, 4, 5, 8]
+    test_capacity = 8
+    
+    print("=" * 60)
+    print(" 运筹学动态规划：0-1 背包问题 2D Tabulation 求解演示")
+    print("=" * 60)
+    print(f"背包总容量 W = {test_capacity}")
+    print(f"物品重量列表 = {test_weights}")
+    print(f"物品价值列表 = {test_values}\\n")
+    
+    # 求解 0-1 背包
+    opt_val_01, path_01, dp_matrix = knapsack_2d(test_weights, test_values, test_capacity, mode="01")
+    print(f"[0-1 背包] 全局最优总价值 f* = {opt_val_01}")
+    print("决策回溯链:")
+    for step in path_01:
+        print(f"  -> 阶段 (物品 {step['item_index']}): {step['action']} (剩余可用容量: {step['remaining_capacity_after']})")
+    
+    print("\\n二维 DP 状态转移矩阵 (dp[i][w]):")
+    print(dp_matrix)
+    
+    # 求解 完全背包
+    print("\\n" + "-" * 60)
+    opt_val_comp, path_comp, _ = knapsack_2d(test_weights, test_values, test_capacity, mode="complete")
+    print(f"[完全背包] 全局最优总价值 f* = {opt_val_comp}")
+    print("决策回溯链:")
+    for step in path_comp:
+        print(f"  -> 阶段 (物品 {step['item_index']}): {step['action']} (剩余可用容量: {step['remaining_capacity_after']})")
+    print("=" * 60)`,
+
+    rolling1D: `"""
+0-1 背包与完全背包：一维滚动数组空间压缩 (1D Rolling Array)
+空间复杂度由 O(N * W) 降维优化至 O(W)
+0-1 背包采用逆序更新 (W -> w_i) 防覆盖；完全背包采用正序更新 (w_i -> W) 允许复选。
+"""
+from typing import List, Tuple
+
+def knapsack_1d(weights: List[int], values: List[int], capacity: int, mode: str = "01") -> int:
+    """
+    一维滚动数组空间压缩求解背包问题
+    :param weights: 各物品重量列表
+    :param values: 各物品价值列表
+    :param capacity: 背包容量
+    :param mode: "01" (0-1背包) 或 "complete" (完全背包)
+    :return: 最大价值 f*
+    """
+    dp = [0] * (capacity + 1)
+    
+    for i, (w_i, v_i) in enumerate(zip(weights, values), start=1):
+        if mode == "01":
+            # 0-1背包：必须从大到小逆序遍历容量！
+            # 理由：保证更新 dp[w] 时所依赖的 dp[w - w_i] 仍是上一阶段 (未装入当前物品) 的历史值
+            for w in range(capacity, w_i - 1, -1):
+                if dp[w - w_i] + v_i > dp[w]:
+                    dp[w] = dp[w - w_i] + v_i
         else:
-            # 正序遍历，允许累加复用
-            for w in range(w_i, W + 1):
-                dp[w] = max(dp[w], dp[w - w_i] + v_i)
-    return dp[W]`,
-    memoizedRecursion: `# 自顶向下备忘录递归 (Top-down with Memoization)
+            # 完全背包：必须从小到大正序遍历容量！
+            # 理由：允许在当前同一物品阶段中多次复用累加
+            for w in range(w_i, capacity + 1):
+                if dp[w - w_i] + v_i > dp[w]:
+                    dp[w] = dp[w - w_i] + v_i
+                    
+    return dp[capacity]
+
+if __name__ == "__main__":
+    test_weights = [2, 3, 4, 5]
+    test_values = [3, 4, 5, 8]
+    test_capacity = 8
+
+    print("=" * 60)
+    print(" 1D 滚动数组空间压缩性能对比 (Memory O(W))")
+    print("=" * 60)
+    
+    res_01 = knapsack_1d(test_weights, test_values, test_capacity, mode="01")
+    res_comp = knapsack_1d(test_weights, test_values, test_capacity, mode="complete")
+    
+    print(f"0-1 背包 (逆序遍历 W->w_i) 最优解: {res_01}")
+    print(f"完全背包 (正序遍历 w_i->W) 最优解: {res_comp}")
+    print("=" * 60)`,
+
+    memoizedRecursion: `"""
+背包问题：自顶向下记忆化搜索递归 (Memoized Recursion / Top-Down DP)
+利用 Python 标准库 @lru_cache 自动缓存子问题最优解，避免重复子问题指数级膨胀
+"""
 from functools import lru_cache
+from typing import List, Tuple
 
-def knapsack_memo(weights, values, W):
-    @lru_cache(maxsize=None)
-    def f(i, w):
-        if i == 0 or w == 0:
-            return 0
-        w_i, v_i = weights[i - 1], values[i - 1]
-        res = f(i - 1, w)
-        if w >= w_i:
-            res = max(res, f(i - 1, w - w_i) + v_i)
-        return res
+def knapsack_memo(weights: List[int], values: List[int], capacity: int, mode: str = "01") -> int:
+    """
+    记忆化搜索求解背包问题
+    """
+    # 将列表转换为元组以便 lru_cache 进行哈希缓存
+    w_tuple = tuple(weights)
+    v_tuple = tuple(values)
+    
+    if mode == "01":
+        @lru_cache(maxsize=None)
+        def solve_01(i: int, w: int) -> int:
+            # 边界条件
+            if i == 0 or w == 0:
+                return 0
+            w_i = w_tuple[i - 1]
+            v_i = v_tuple[i - 1]
+            
+            # 不选第 i 件物品
+            res = solve_01(i - 1, w)
+            # 选第 i 件物品
+            if w >= w_i:
+                res = max(res, solve_01(i - 1, w - w_i) + v_i)
+            return res
 
-    return f(len(weights), W)`,
-    numpyVectorized: `# NumPy 向量化与状态批处理
+        return solve_01(len(weights), capacity)
+    else:
+        @lru_cache(maxsize=None)
+        def solve_complete(i: int, w: int) -> int:
+            if i == 0 or w == 0:
+                return 0
+            w_i = w_tuple[i - 1]
+            v_i = v_tuple[i - 1]
+            
+            res = solve_complete(i - 1, w)
+            if w >= w_i:
+                res = max(res, solve_complete(i, w - w_i) + v_i)
+            return res
+
+        return solve_complete(len(weights), capacity)
+
+if __name__ == "__main__":
+    weights = [2, 3, 4, 5]
+    values = [3, 4, 5, 8]
+    capacity = 8
+
+    print("=" * 60)
+    print(" 自顶向下记忆化搜索递归 (Memoized Recursion)")
+    print("=" * 60)
+    ans_01 = knapsack_memo(weights, values, capacity, mode="01")
+    ans_complete = knapsack_memo(weights, values, capacity, mode="complete")
+    print(f"0-1 背包递归最优解: {ans_01}")
+    print(f"完全背包递归最优解: {ans_complete}")
+    print("=" * 60)`,
+
+    numpyVectorized: `"""
+NumPy 向量化与批处理加速：利用切片操作消除内层循环
+"""
 import numpy as np
+from typing import List, Tuple
 
-def knapsack_numpy(weights, values, W):
+def knapsack_numpy(weights: List[int], values: List[int], capacity: int) -> Tuple[int, np.ndarray]:
+    """
+    NumPy 向量化加速 0-1 背包
+    """
     N = len(weights)
-    dp = np.zeros((N + 1, W + 1), dtype=int)
+    W = capacity
+    dp = np.zeros((N + 1, W + 1), dtype=np.int64)
+    
     for i in range(1, N + 1):
-        w_i, v_i = weights[i - 1], values[i - 1]
-        dp[i] = dp[i - 1] # 先复制上一行
+        w_i = weights[i - 1]
+        v_i = values[i - 1]
+        # 首先继承上一行的所有状态
+        dp[i, :] = dp[i - 1, :]
+        # 向量化切片更新：从容量 w_i 到 W 的区间批量取 max
         if w_i <= W:
-            dp[i, w_i:] = np.maximum(dp[i - 1, w_i:], dp[i - 1, :-w_i] + v_i)
-    return dp`,
+            dp[i, w_i:] = np.maximum(
+                dp[i - 1, w_i:],
+                dp[i - 1, : W + 1 - w_i] + v_i
+            )
+            
+    return int(dp[N, W]), dp
+
+if __name__ == "__main__":
+    weights = [2, 3, 4, 5]
+    values = [3, 4, 5, 8]
+    capacity = 8
+    
+    print("=" * 60)
+    print(" NumPy 向量化矩阵优化 (Vectorized 0-1 Knapsack)")
+    print("=" * 60)
+    opt_val, matrix = knapsack_numpy(weights, values, capacity)
+    print(f"NumPy 向量化求解结果: f* = {opt_val}")
+    print("完整 DP 状态矩阵:")
+    print(matrix)
+    print("=" * 60)`,
   },
   solver: (params) => {
     const W = Math.max(1, Math.min(20, Number(params.capacity) || 8));
@@ -385,66 +592,203 @@ export const resourceAllocationPreset: DPProblemPreset = {
     },
   ],
   pythonCode: {
-    iterative2D: `# 资源分配问题 自底向上DP求解
+    iterative2D: `"""
+资源分配多阶段决策问题：二维动态规划自底向上求解 (2D Tabulation)
+支持独立复制并在本地 Python 3.8+ / NumPy 环境中直接执行
+"""
 import numpy as np
+from typing import List, Tuple, Dict, Any
 
-def resource_allocation(returns, M):
+def resource_allocation_2d(returns: List[List[int]], total_resource: int) -> Tuple[int, List[Dict[str, Any]], np.ndarray]:
+    """
+    自底向上动态规划求解多阶段资源分配问题
+    :param returns: 各项目效益矩阵 returns[k-1][x] 表示向第 k 个项目投入 x 资源获得的收益
+    :param total_resource: 总可支配资源量 M
+    :return: (最大总收益, 各项目分配决策方案, 二维 DP 状态矩阵)
+    """
     N = len(returns)
-    dp = np.zeros((N + 1, M + 1), dtype=int)
-    choice = np.zeros((N + 1, M + 1), dtype=int)
+    M = total_resource
+    # dp[k][s]: 为前 k 个项目共计分配 s 资源时的最大效益
+    dp = np.zeros((N + 1, M + 1), dtype=np.int64)
+    # choice[k][s]: 记录最优决策点（分配给第 k 个项目的资源数 x*）
+    choice = np.zeros((N + 1, M + 1), dtype=np.int64)
     
+    # 阶段递推：k 从 1 到 N
     for k in range(1, N + 1):
+        g_k = returns[k - 1]
         for s in range(M + 1):
             max_val = -1
             best_x = 0
-            for x in range(s + 1):
-                cur_val = returns[k - 1][x] + dp[k - 1][s - x]
+            # 枚举分配给当前第 k 个项目的资源量 x (0 <= x <= s)
+            for x in range(min(s + 1, len(g_k))):
+                cur_val = g_k[x] + dp[k - 1][s - x]
                 if cur_val > max_val:
                     max_val = cur_val
                     best_x = x
             dp[k][s] = max_val
             choice[k][s] = best_x
             
-    # 回溯分配方案
-    res_alloc = []
+    # 正向重构最优分配方案
+    allocation_plan = []
     rem = M
     for k in range(N, 0, -1):
-        x = choice[k][rem]
-        res_alloc.append(x)
+        x = int(choice[k][rem])
+        gain = returns[k - 1][x] if x < len(returns[k - 1]) else 0
+        allocation_plan.append({
+            "project_index": k,
+            "allocated_resource": x,
+            "stage_return": gain,
+            "remaining_resource_before": rem,
+            "remaining_resource_after": rem - x
+        })
         rem -= x
-    res_alloc.reverse()
-    return dp[N][M], res_alloc, dp`,
-    rolling1D: `# 空间压缩 1D DP
-def resource_allocation_1d(returns, M):
+    allocation_plan.reverse()
+    
+    return int(dp[N][M]), allocation_plan, dp
+
+if __name__ == "__main__":
+    # --- 测试案例输入 ---
+    # returns[k][x]: 项目 k 投入 x 单位资源时的收益
+    test_returns = [
+        [0, 4, 7, 9, 10, 11],   # 项目 1
+        [0, 3, 6, 8, 11, 12],   # 项目 2
+        [0, 5, 8, 10, 11, 13],  # 项目 3
+    ]
+    test_total_resource = 5
+    
+    print("=" * 60)
+    print(" 运筹学动态规划：资源分配多阶段决策问题 (2D Tabulation)")
+    print("=" * 60)
+    print(f"总可分配资源 M = {test_total_resource}")
+    print(f"待分配项目数 N = {len(test_returns)}\\n")
+    
+    opt_val, plan, dp_mat = resource_allocation_2d(test_returns, test_total_resource)
+    print(f"全局最大综合效益 f* = {opt_val}")
+    print("最优分配决策方案:")
+    for step in plan:
+        print(f"  -> 项目 {step['project_index']}: 分配 {step['allocated_resource']} 单位资源 (产生效益: +{step['stage_return']})")
+    
+    print("\\n二维 DP 状态转移矩阵 (dp[k][s]):")
+    print(dp_mat)
+    print("=" * 60)`,
+
+    rolling1D: `"""
+资源分配问题：一维滚动数组空间压缩 (1D Rolling Array)
+空间复杂度 O(M)
+"""
+from typing import List
+
+def resource_allocation_1d(returns: List[List[int]], total_resource: int) -> int:
+    """
+    一维数组状态压缩求解资源分配
+    :param returns: 各项目效益表
+    :param total_resource: 总资源量 M
+    :return: 最大总效益
+    """
+    M = total_resource
     dp = [0] * (M + 1)
-    for g in returns:
+    
+    for k, g in enumerate(returns, start=1):
         new_dp = [0] * (M + 1)
         for s in range(M + 1):
-            new_dp[s] = max(g[x] + dp[s - x] for x in range(s + 1))
+            new_dp[s] = max(
+                (g[x] if x < len(g) else 0) + dp[s - x] 
+                for x in range(s + 1)
+            )
         dp = new_dp
-    return dp[M]`,
-    memoizedRecursion: `# 带备忘录递归
-from functools import lru_cache
+        
+    return dp[M]
 
-def resource_memo(returns, M):
+if __name__ == "__main__":
+    test_returns = [
+        [0, 4, 7, 9, 10, 11],
+        [0, 3, 6, 8, 11, 12],
+        [0, 5, 8, 10, 11, 13],
+    ]
+    test_M = 5
+    
+    print("=" * 60)
+    print(" 资源分配问题 1D 滚动数组 (Space O(M))")
+    print("=" * 60)
+    max_return = resource_allocation_1d(test_returns, test_M)
+    print(f"分配 {test_M} 单位资源至 {len(test_returns)} 个项目的最大收益: {max_return}")
+    print("=" * 60)`,
+
+    memoizedRecursion: `"""
+资源分配问题：自顶向下记忆化搜索 (Top-Down Memoized Recursion)
+"""
+from functools import lru_cache
+from typing import List, Tuple
+
+def resource_allocation_memo(returns: List[List[int]], total_resource: int) -> int:
+    # 转换为元组以便哈希缓存
+    returns_tuple = tuple(tuple(r) for r in returns)
+    
     @lru_cache(maxsize=None)
-    def f(k, s):
+    def f(k: int, s: int) -> int:
         if k == 0:
             return 0
-        return max(returns[k - 1][x] + f(k - 1, s - x) for x in range(s + 1))
-    return f(len(returns), M)`,
-    numpyVectorized: `# NumPy 向量化求极值
-import numpy as np
+        g_k = returns_tuple[k - 1]
+        return max(
+            (g_k[x] if x < len(g_k) else 0) + f(k - 1, s - x) 
+            for x in range(s + 1)
+        )
 
-def resource_numpy(returns, M):
+    return f(len(returns), total_resource)
+
+if __name__ == "__main__":
+    test_returns = [
+        [0, 4, 7, 9, 10, 11],
+        [0, 3, 6, 8, 11, 12],
+        [0, 5, 8, 10, 11, 13],
+    ]
+    test_M = 5
+    
+    print("=" * 60)
+    print(" 资源分配问题 自顶向下记忆化搜索")
+    print("=" * 60)
+    ans = resource_allocation_memo(test_returns, test_M)
+    print(f"最大综合收益: {ans}")
+    print("=" * 60)`,
+
+    numpyVectorized: `"""
+资源分配问题：NumPy 向量化与张量极值优化
+利用 NumPy 矩阵广播在每个阶段批量求所有可用资源的 argmax
+"""
+import numpy as np
+from typing import List, Tuple
+
+def resource_allocation_numpy(returns: List[List[int]], total_resource: int) -> Tuple[int, np.ndarray]:
     N = len(returns)
-    dp = np.zeros((N + 1, M + 1), dtype=int)
+    M = total_resource
+    dp = np.zeros((N + 1, M + 1), dtype=np.int64)
+    
     for k in range(1, N + 1):
         g = np.array(returns[k - 1][:M + 1])
+        # 对每一个状态 s 进行向量化求极值
         for s in range(M + 1):
             x = np.arange(s + 1)
-            dp[k, s] = np.max(g[x] + dp[k - 1, s - x])
-    return dp`,
+            g_vals = g[x] if s < len(g) else np.pad(g, (0, max(0, s + 1 - len(g))))[:s + 1]
+            dp[k, s] = np.max(g_vals + dp[k - 1, s - x])
+            
+    return int(dp[N, M]), dp
+
+if __name__ == "__main__":
+    test_returns = [
+        [0, 4, 7, 9, 10, 11],
+        [0, 3, 6, 8, 11, 12],
+        [0, 5, 8, 10, 11, 13],
+    ]
+    test_M = 5
+    
+    print("=" * 60)
+    print(" 资源分配问题 NumPy 向量化实现")
+    print("=" * 60)
+    opt_val, matrix = resource_allocation_numpy(test_returns, test_M)
+    print(f"NumPy 向量化计算最大总收益: f* = {opt_val}")
+    print("DP 收益状态矩阵:")
+    print(matrix)
+    print("=" * 60)`,
   },
   solver: (params) => {
     const M = Math.max(1, Math.min(10, Number(params.totalResource) || 5));
@@ -610,11 +954,52 @@ export const multiStageGraphPreset: DPProblemPreset = {
   },
   paramSchema: [],
   pythonCode: {
-    iterative2D: `# 多阶段图最短路 逆向递推 (Backward DP)
-def multistage_shortest_path():
-    # 阶段图拓扑邻接表与边权
-    graph = {
-        'A': {'B1': 5, 'B2': 3, 'B3': 6},
+    iterative2D: `"""
+多阶段图最短路：贝尔曼逆向递推动态规划 (Backward DP)
+支持独立复制并在本地 Python 3.8+ / NumPy 环境中直接执行
+从终点 E 倒推至源点 A，逐步构建子阶段最优代价
+"""
+from typing import Dict, List, Tuple, Optional
+
+def multistage_shortest_path(graph: Dict[str, Dict[str, int]], stages: List[List[str]]) -> Tuple[int, List[str], Dict[str, int]]:
+    """
+    逆向递推求解多阶段有向无环图最短路
+    :param graph: 邻接表边权图，graph[u][v] 为 u 到 v 的路段耗费
+    :param stages: 分阶段节点列表 [Stage1, Stage2, ..., StageK]
+    :return: (最短距离, 最优路径节点列表, 各节点到终点的最短距离字典)
+    """
+    # 边界条件：终点到自身距离为 0
+    end_node = stages[-1][0]
+    dp: Dict[str, int] = {end_node: 0}
+    next_hop: Dict[str, str] = {}
+    
+    # 从倒数第 2 个阶段逆向递推至第 1 阶段 (起点)
+    for k in range(len(stages) - 2, -1, -1):
+        for u in stages[k]:
+            min_dist = float('inf')
+            best_v: Optional[str] = None
+            for v, cost in graph.get(u, {}).items():
+                if v in dp and cost + dp[v] < min_dist:
+                    min_dist = cost + dp[v]
+                    best_v = v
+            dp[u] = int(min_dist)
+            if best_v:
+                next_hop[u] = best_v
+                
+    # 正向重构最优路径
+    start_node = stages[0][0]
+    path = [start_node]
+    curr = start_node
+    while curr != end_node and curr in next_hop:
+        curr = next_hop[curr]
+        path.append(curr)
+        
+    return dp[start_node], path, dp
+
+if __name__ == "__main__":
+    # --- 经典 5 阶段物流运输网络 ---
+    test_graph = {
+        'A':  {'B1': 5, 'B2': 3, 'B3': 6},
         'B1': {'C1': 3, 'C2': 8},
         'B2': {'C1': 6, 'C2': 4, 'C3': 5},
         'B3': {'C2': 2, 'C3': 7},
@@ -623,46 +1008,168 @@ def multistage_shortest_path():
         'C3': {'D2': 5},
         'D1': {'E': 3},
         'D2': {'E': 4},
-        'E': {}
+        'E':  {}
+    }
+    test_stages = [
+        ['A'],
+        ['B1', 'B2', 'B3'],
+        ['C1', 'C2', 'C3'],
+        ['D1', 'D2'],
+        ['E']
+    ]
+    
+    print("=" * 60)
+    print(" 运筹学动态规划：多阶段图最短路 (贝尔曼逆向递推)")
+    print("=" * 60)
+    
+    min_cost, opt_path, node_dists = multistage_shortest_path(test_graph, test_stages)
+    print(f"从起点 {test_stages[0][0]} 到终点 {test_stages[-1][0]} 的全局最短总路程: f* = {min_cost}")
+    print(f"最优前驱路径: {' -> '.join(opt_path)}")
+    print("\\n各节点逆向递推至终点的最短代价:")
+    for node, dist in sorted(node_dists.items()):
+        print(f"  Node {node:3s} -> End: 距离 = {dist}")
+    print("=" * 60)`,
+
+    rolling1D: `"""
+多阶段图最短路：空间压缩逆向递推
+仅保留下一阶段节点的状态字典，空间开销降低至 O(max |V_k|)
+"""
+from typing import Dict, List, Tuple
+
+def multistage_1d_rolling(graph: Dict[str, Dict[str, int]], stages: List[List[str]]) -> int:
+    """
+    空间压缩逆向递推
+    """
+    # 仅维护下一阶段的节点距离
+    next_stage_dp: Dict[str, int] = {stages[-1][0]: 0}
+    
+    for k in range(len(stages) - 2, -1, -1):
+        curr_stage_dp: Dict[str, int] = {}
+        for u in stages[k]:
+            min_c = min(
+                cost + next_stage_dp[v]
+                for v, cost in graph.get(u, {}).items()
+                if v in next_stage_dp
+            )
+            curr_stage_dp[u] = min_c
+        next_stage_dp = curr_stage_dp
+        
+    return next_stage_dp[stages[0][0]]
+
+if __name__ == "__main__":
+    test_graph = {
+        'A':  {'B1': 5, 'B2': 3, 'B3': 6},
+        'B1': {'C1': 3, 'C2': 8},
+        'B2': {'C1': 6, 'C2': 4, 'C3': 5},
+        'B3': {'C2': 2, 'C3': 7},
+        'C1': {'D1': 4, 'D2': 7},
+        'C2': {'D1': 6, 'D2': 2},
+        'C3': {'D2': 5},
+        'D1': {'E': 3},
+        'D2': {'E': 4},
+        'E':  {}
+    }
+    test_stages = [['A'], ['B1', 'B2', 'B3'], ['C1', 'C2', 'C3'], ['D1', 'D2'], ['E']]
+    
+    print("=" * 60)
+    print(" 多阶段图最短路 空间压缩 (Space O(max |V_k|))")
+    print("=" * 60)
+    ans = multistage_1d_rolling(test_graph, test_stages)
+    print(f"起点 A 到终点 E 压缩求解最短距离: {ans}")
+    print("=" * 60)`,
+
+    memoizedRecursion: `"""
+多阶段图最短路：自顶向下记忆化搜索
+"""
+from functools import lru_cache
+from typing import Dict, List, Tuple
+
+def multistage_memo(graph: Dict[str, Dict[str, int]], start_node: str = 'A', end_node: str = 'E') -> int:
+    @lru_cache(maxsize=None)
+    def dist_to_end(u: str) -> int:
+        if u == end_node:
+            return 0
+        if not graph.get(u):
+            return 10**9
+        return min(cost + dist_to_end(v) for v, cost in graph[u].items())
+
+    return dist_to_end(start_node)
+
+if __name__ == "__main__":
+    test_graph = {
+        'A':  {'B1': 5, 'B2': 3, 'B3': 6},
+        'B1': {'C1': 3, 'C2': 8},
+        'B2': {'C1': 6, 'C2': 4, 'C3': 5},
+        'B3': {'C2': 2, 'C3': 7},
+        'C1': {'D1': 4, 'D2': 7},
+        'C2': {'D1': 6, 'D2': 2},
+        'C3': {'D2': 5},
+        'D1': {'E': 3},
+        'D2': {'E': 4},
+        'E':  {}
     }
     
-    stages = [['A'], ['B1', 'B2', 'B3'], ['C1', 'C2', 'C3'], ['D1', 'D2'], ['E']]
-    dp = {'E': 0}
-    next_hop = {}
-    
-    # 从倒数第二阶段向前递推
-    for k in range(len(stages) - 2, -1, -1):
-        for u in stages[k]:
-            min_dist = float('inf')
-            best_v = None
-            for v, cost in graph[u].items():
-                if cost + dp[v] < min_dist:
-                    min_dist = cost + dp[v]
-                    best_v = v
-            dp[u] = min_dist
-            next_hop[u] = best_v
-            
-    # 重构最优路径
-    path = ['A']
-    curr = 'A'
-    while curr != 'E':
-        curr = next_hop[curr]
-        path.append(curr)
-        
-    return dp['A'], path, dp`,
-    rolling1D: `# 空间压缩：仅保留后一阶段节点的最短距离
-def multistage_1d():
-    # 仅需存储当前阶段和下一阶段的字典映射
-    pass`,
-    memoizedRecursion: `# 自顶向下记忆化搜索
-from functools import lru_cache
+    print("=" * 60)
+    print(" 多阶段图记忆化递归搜索 (Memoized Recursion)")
+    print("=" * 60)
+    cost = multistage_memo(test_graph, 'A', 'E')
+    print(f"自顶向下记忆化递归最短路: {cost}")
+    print("=" * 60)`,
 
-# def dist(node):
-#     if node == 'E': return 0
-#     return min(cost + dist(v) for v, cost in graph[node].items())`,
-    numpyVectorized: `# 矩阵乘法/热带半环 (Tropical Semiring (min, +))
+    numpyVectorized: `"""
+多阶段图最短路：热带半环 (Tropical Semiring (min, +)) 矩阵向量化加速
+在 (min, +) 代数下，矩阵乘法定义为: (A ⊗ B)_{ij} = min_k (A_{ik} + B_{kj})
+"""
 import numpy as np
-# D_k = min_j (C_ij + D_{k+1}_j)`,
+from typing import Tuple
+
+def multistage_tropical_matrix() -> Tuple[int, np.ndarray]:
+    # 构造各阶段之间的权重矩阵 (INF 表示无连接)
+    INF = 10**8
+    # A -> B: (1 x 3)
+    W_AB = np.array([[5, 3, 6]], dtype=np.int64)
+    # B -> C: (3 x 3) [B1, B2, B3] -> [C1, C2, C3]
+    W_BC = np.array([
+        [3, 8, INF],
+        [6, 4, 5],
+        [INF, 2, 7]
+    ], dtype=np.int64)
+    # C -> D: (3 x 2) [C1, C2, C3] -> [D1, D2]
+    W_CD = np.array([
+        [4, 7],
+        [6, 2],
+        [INF, 5]
+    ], dtype=np.int64)
+    # D -> E: (2 x 1) [D1, D2] -> [E]
+    W_DE = np.array([
+        [3],
+        [4]
+    ], dtype=np.int64)
+    
+    def tropical_mul(M1: np.ndarray, M2: np.ndarray) -> np.ndarray:
+        # M1: (p, q), M2: (q, r) -> Out: (p, r)
+        p, q = M1.shape
+        _, r = M2.shape
+        out = np.zeros((p, r), dtype=np.int64)
+        for i in range(p):
+            for j in range(r):
+                out[i, j] = np.min(M1[i, :] + M2[:, j])
+        return out
+        
+    # 逆向乘法递推: D_vec = W_DE
+    D_C = tropical_mul(W_CD, W_DE) # C 阶段到 E 的距离向量
+    D_B = tropical_mul(W_BC, D_C)  # B 阶段到 E 的距离向量
+    D_A = tropical_mul(W_AB, D_B)  # A 阶段到 E 的距离向量
+    
+    return int(D_A[0, 0]), D_A
+
+if __name__ == "__main__":
+    print("=" * 60)
+    print(" 热带半环 (min, +) 矩阵向量化求解")
+    print("=" * 60)
+    opt_dist, mat = multistage_tropical_matrix()
+    print(f"热带矩阵乘法求得最短路: {opt_dist}")
+    print("=" * 60)`,
   },
   solver: (_params) => {
     // 固定的经典 5 阶段图
@@ -898,23 +1405,41 @@ export const equipmentReplacementPreset: DPProblemPreset = {
     },
   ],
   pythonCode: {
-    iterative2D: `# 设备更新问题 DP求解
-def equipment_replacement(P=100, T=5, r=None, s=None):
-    if r is None: r = [15, 20, 28, 38, 52, 70]
-    if s is None: s = [70, 50, 35, 20, 10, 0]
-    
-    # dp[k][t]: 第 k 年初役龄为 t 时的后续最小费用
+    iterative2D: `"""
+设备更新与置换决策：二维动态规划逆向递推求解 (2D Backward DP)
+支持独立复制并在本地 Python 3.8+ / NumPy 环境中直接执行
+权衡新设备购置费 P、役龄运行维护费 r(t) 与二手变卖残值 s(t)
+"""
+from typing import List, Tuple, Dict, Any
+
+def equipment_replacement_2d(P: int = 100, T: int = 5, r: List[int] = None, s: List[int] = None) -> Tuple[int, List[Dict[str, Any]], List[List[int]]]:
+    """
+    自底向上/逆向递推求解设备更新计划
+    :param P: 购置新设备费用
+    :param T: 规划周期数（年）
+    :param r: 役龄维护费列表 r[t] (t=0..T)
+    :param s: 役龄残值列表 s[t] (t=0..T)
+    :return: (最小总费用, 最优年更新决策链, 状态转移表)
+    """
+    if r is None:
+        r = [15, 20, 28, 38, 52, 70]
+    if s is None:
+        s = [70, 50, 35, 20, 10, 0]
+        
+    # dp[k][t]: 第 k 年初役龄为 t 年时的后续总净开销
     dp = [[0] * (T + 1) for _ in range(T + 2)]
     decision = [[""] * (T + 1) for _ in range(T + 2)]
     
-    # 边界：第 T+1 年末折旧回收
+    # 边界条件：第 T+1 年末规划结束，变卖设备收回残值（记为负费用）
     for t in range(T + 1):
         dp[T + 1][t] = -s[t]
         
+    # 逆向递推：从第 T 年倒推至第 1 年
     for k in range(T, 0, -1):
         for t in range(min(k, T)):
             cost_keep = r[t] + dp[k + 1][t + 1]
             cost_replace = P - s[t] + r[0] + dp[k + 1][1]
+            
             if cost_keep <= cost_replace:
                 dp[k][t] = cost_keep
                 decision[k][t] = "Keep"
@@ -922,10 +1447,165 @@ def equipment_replacement(P=100, T=5, r=None, s=None):
                 dp[k][t] = cost_replace
                 decision[k][t] = "Replace"
                 
-    return dp[1][0], dp`,
-    rolling1D: `# 空间压缩 1D 实现`,
-    memoizedRecursion: `# 带备忘录递归实现`,
-    numpyVectorized: `# NumPy 向量化评估 Keep vs Replace`,
+    # 正向重构最优决策链（从第 1 年初新设备 t=0 开始）
+    plan = []
+    cur_age = 0
+    cum_cost = 0
+    for yr in range(1, T + 1):
+        dec = decision[yr][cur_age]
+        if dec == "Keep":
+            step_cost = r[cur_age]
+            cum_cost += step_cost
+            plan.append({
+                "year": yr,
+                "initial_age": cur_age,
+                "decision": "保留 (Keep)",
+                "annual_expense": step_cost,
+                "cum_expense": cum_cost,
+                "next_age": cur_age + 1
+            })
+            cur_age += 1
+        else:
+            step_cost = P - s[cur_age] + r[0]
+            cum_cost += step_cost
+            plan.append({
+                "year": yr,
+                "initial_age": cur_age,
+                "decision": "更新 (Replace)",
+                "annual_expense": step_cost,
+                "cum_expense": cum_cost,
+                "next_age": 1
+            })
+            cur_age = 1
+            
+    # 期末残值回收
+    final_salvage = s[cur_age]
+    cum_cost -= final_salvage
+    plan.append({
+        "year": T + 1,
+        "initial_age": cur_age,
+        "decision": f"期末变卖设备回收残值 (-{final_salvage}万)",
+        "annual_expense": -final_salvage,
+        "cum_expense": cum_cost,
+        "next_age": 0
+    })
+    
+    return dp[1][0], plan, dp
+
+if __name__ == "__main__":
+    P = 100
+    T = 5
+    r = [15, 20, 28, 38, 52, 70]
+    s = [70, 50, 35, 20, 10, 0]
+    
+    print("=" * 60)
+    print(" 运筹学动态规划：设备更新与置换最佳周期决策 (2D Backward DP)")
+    print("=" * 60)
+    print(f"新机购置费 P = {P} 万元 | 规划期 T = {T} 年")
+    print(f"年维护费 r(t) = {r}")
+    print(f"淘汰残值 s(t) = {s}\\n")
+    
+    opt_cost, policy, dp_table = equipment_replacement_2d(P, T, r, s)
+    print(f"规划期内最小综合运营净总支出 f* = {opt_cost} 万元")
+    print("最优更新时序决策方案:")
+    for step in policy:
+        if step['year'] <= T:
+            print(f"  -> 第 {step['year']} 年初 (役龄 {step['initial_age']} 年): 【{step['decision']}】 当年净开销: {step['annual_expense']} 万元")
+        else:
+            print(f"  -> 规划期末结算: {step['decision']}")
+            
+    print(f"\\n最终净支出总计 = {opt_cost} 万元")
+    print("=" * 60)`,
+
+    rolling1D: `"""
+设备更新问题：一维滚动数组逆向递推
+"""
+from typing import List
+
+def equipment_replacement_1d(P: int = 100, T: int = 5, r: List[int] = None, s: List[int] = None) -> int:
+    if r is None: r = [15, 20, 28, 38, 52, 70]
+    if s is None: s = [70, 50, 35, 20, 10, 0]
+    
+    # 初始状态：期末残值向量
+    dp = [-s[t] for t in range(T + 1)]
+    
+    for k in range(T, 0, -1):
+        new_dp = [0] * (T + 1)
+        for t in range(min(k, T)):
+            cost_keep = r[t] + dp[t + 1]
+            cost_replace = P - s[t] + r[0] + dp[1]
+            new_dp[t] = min(cost_keep, cost_replace)
+        dp = new_dp
+        
+    return dp[0]
+
+if __name__ == "__main__":
+    P = 100
+    T = 5
+    print("=" * 60)
+    print(" 设备更新问题 1D 滚动数组空间压缩")
+    print("=" * 60)
+    ans = equipment_replacement_1d(P, T)
+    print(f"1D 压缩求解最优总支出: {ans} 万元")
+    print("=" * 60)`,
+
+    memoizedRecursion: `"""
+设备更新问题：自顶向下记忆化递归
+"""
+from functools import lru_cache
+from typing import List
+
+def equipment_replacement_memo(P: int = 100, T: int = 5, r: List[int] = None, s: List[int] = None) -> int:
+    if r is None: r = [15, 20, 28, 38, 52, 70]
+    if s is None: s = [70, 50, 35, 20, 10, 0]
+    r_tuple = tuple(r)
+    s_tuple = tuple(s)
+    
+    @lru_cache(maxsize=None)
+    def f(k: int, t: int) -> int:
+        if k == T + 1:
+            return -s_tuple[t]
+        cost_keep = r_tuple[t] + f(k + 1, t + 1)
+        cost_replace = P - s_tuple[t] + r_tuple[0] + f(k + 1, 1)
+        return min(cost_keep, cost_replace)
+
+    return f(1, 0)
+
+if __name__ == "__main__":
+    print("=" * 60)
+    print(" 设备更新问题 记忆化递归 (Memoized Recursion)")
+    print("=" * 60)
+    res = equipment_replacement_memo()
+    print(f"记忆化递归求解结果: {res} 万元")
+    print("=" * 60)`,
+
+    numpyVectorized: `"""
+设备更新问题：NumPy 向量化评估 Keep 与 Replace
+"""
+import numpy as np
+
+def equipment_replacement_numpy(P: int = 100, T: int = 5) -> int:
+    r = np.array([15, 20, 28, 38, 52, 70], dtype=np.int64)
+    s = np.array([70, 50, 35, 20, 10, 0], dtype=np.int64)
+    
+    dp = np.zeros((T + 2, T + 1), dtype=np.int64)
+    dp[T + 1, :] = -s[:T + 1]
+    
+    for k in range(T, 0, -1):
+        ages = np.arange(min(k, T))
+        keep_cost = r[ages] + dp[k + 1, ages + 1]
+        replace_cost = (P - s[ages] + r[0]) + dp[k + 1, 1]
+        dp[k, ages] = np.minimum(keep_cost, replace_cost)
+        
+    return int(dp[1, 0])
+
+if __name__ == "__main__":
+    print("=" * 60)
+    print(" 设备更新问题 NumPy 向量化评估")
+    print("=" * 60)
+    ans = equipment_replacement_numpy()
+    print(f"NumPy 向量化评估结果: {ans} 万元")
+    print("=" * 60)`,
   },
   solver: (params) => {
     const P = Number(params.purchaseCost) || 100;
@@ -1152,31 +1832,177 @@ export const productionInventoryPreset: DPProblemPreset = {
     },
   ],
   pythonCode: {
-    iterative2D: `# Wagner-Whitin 动态批量模型
-def wagner_whitin(demands, K=80, c=2, h=1):
+    iterative2D: `"""
+生产与库存调度决策：Wagner-Whitin 动态批量模型 (2D / Interval Dynamic Programming)
+支持独立复制并在本地 Python 3.8+ / NumPy 环境中直接执行
+基于「零库存性质」定理 (Zero-Inventory-Ordering Property)：每次开工必在期初库存为0时，生产覆盖连续若干周期。
+"""
+from typing import List, Tuple, Dict, Any
+
+def wagner_whitin_2d(demands: List[int], K: int = 80, c: int = 2, h: int = 1) -> Tuple[int, List[Dict[str, Any]], List[int]]:
+    """
+    Wagner-Whitin 动态批量模型求解
+    :param demands: 各周期需求量列表 [d_1, d_2, ..., d_T]
+    :param K: 每次开工生产固定准备费 (Setup Cost)
+    :param c: 单位产品生产成本 (Unit Production Cost)
+    :param h: 单位产品每周期期末库存持有费 (Holding Cost)
+    :return: (最小总成本, 生产批量决策方案, 最优前缀成本序列 f)
+    """
     T = len(demands)
+    # f[t]: 满足前 t 个周期总需求的最优生产与持有成本
     f = [0] * (T + 1)
+    # last_prod[t]: 覆盖周期 t 需求的当期开工周期 j*
     last_prod = [0] * (T + 1)
     
+    # 区间递推：t 从 1 到 T
     for t in range(1, T + 1):
         min_cost = float('inf')
         best_j = 1
         for j in range(1, t + 1):
-            # 在周期 j 开工，生产满足 [j, t] 期间的需求
+            # 在周期 j 集中开工，满足周期 j..t 的总需求
             prod_qty = sum(demands[j - 1 : t])
             prod_cost = K + c * prod_qty
             hold_cost = sum(h * (k - j) * demands[k - 1] for k in range(j, t + 1))
             total = f[j - 1] + prod_cost + hold_cost
+            
             if total < min_cost:
                 min_cost = total
                 best_j = j
-        f[t] = min_cost
+                
+        f[t] = int(min_cost)
         last_prod[t] = best_j
         
-    return f[T], f`,
-    rolling1D: `# 1D 前缀递推`,
-    memoizedRecursion: `# 记忆化递归`,
-    numpyVectorized: `# NumPy 矩阵向量化求上三角区间代价`,
+    # 逆向回溯最优生产批次与排程
+    production_schedule = []
+    cur_t = T
+    while cur_t > 0:
+        j = last_prod[cur_t]
+        batch_demand = sum(demands[j - 1 : cur_t])
+        batch_prod_cost = K + c * batch_demand
+        batch_hold_cost = sum(h * (k - j) * demands[k - 1] for k in range(j, cur_t + 1))
+        
+        production_schedule.append({
+            "production_cycle": j,
+            "covers_period": f"周期 {j} ~ 周期 {cur_t}",
+            "produced_quantity": batch_demand,
+            "setup_and_prod_cost": batch_prod_cost,
+            "holding_cost": batch_hold_cost,
+            "batch_total_cost": batch_prod_cost + batch_hold_cost
+        })
+        cur_t = j - 1
+        
+    production_schedule.reverse()
+    return f[T], production_schedule, f
+
+if __name__ == "__main__":
+    # --- 测试案例 ---
+    test_demands = [20, 50, 30, 40]
+    test_K = 80  # 开工准备费
+    test_c = 2   # 生产单价
+    test_h = 1   # 库存持有费/期
+    
+    print("=" * 60)
+    print(" 运筹学动态规划：生产与库存调度决策 (Wagner-Whitin 模型)")
+    print("=" * 60)
+    print(f"各周期需求量: {test_demands}")
+    print(f"固定开工准备费 K = {test_K} 元 | 单位生产成本 c = {test_c} 元 | 周期持有费 h = {test_h} 元\\n")
+    
+    opt_cost, schedule, f_table = wagner_whitin_2d(test_demands, test_K, test_c, test_h)
+    print(f"全期最低生产与库存综合总成本 f* = {opt_cost} 元")
+    print("最优生产批次排程方案:")
+    for batch in schedule:
+        print(f"  -> 【在周期 {batch['production_cycle']} 开工生产】 数量: {batch['produced_quantity']:3d} 单位")
+        print(f"     覆盖周期区间: {batch['covers_period']} | 生产费: {batch['setup_and_prod_cost']} 元 | 仓储费: {batch['holding_cost']} 元")
+    
+    print(f"\\n最优前缀成本序列 f(0..T) = {f_table}")
+    print("=" * 60)`,
+
+    rolling1D: `"""
+Wagner-Whitin 批量模型：一维前缀递推
+"""
+from typing import List
+
+def wagner_whitin_1d(demands: List[int], K: int = 80, c: int = 2, h: int = 1) -> int:
+    T = len(demands)
+    dp = [0] * (T + 1)
+    
+    for t in range(1, T + 1):
+        dp[t] = min(
+            dp[j - 1] + K + c * sum(demands[j - 1 : t]) + sum(h * (k - j) * demands[k - 1] for k in range(j, t + 1))
+            for j in range(1, t + 1)
+        )
+    return dp[T]
+
+if __name__ == "__main__":
+    demands = [20, 50, 30, 40]
+    print("=" * 60)
+    print(" Wagner-Whitin 1D 数组递推")
+    print("=" * 60)
+    cost = wagner_whitin_1d(demands)
+    print(f"最低总成本: {cost} 元")
+    print("=" * 60)`,
+
+    memoizedRecursion: `"""
+Wagner-Whitin 批量模型：自顶向下记忆化递归
+"""
+from functools import lru_cache
+from typing import List
+
+def wagner_whitin_memo(demands: List[int], K: int = 80, c: int = 2, h: int = 1) -> int:
+    demands_tuple = tuple(demands)
+    
+    @lru_cache(maxsize=None)
+    def f(t: int) -> int:
+        if t == 0:
+            return 0
+        return min(
+            f(j - 1) + K + c * sum(demands_tuple[j - 1 : t]) + sum(h * (k - j) * demands_tuple[k - 1] for k in range(j, t + 1))
+            for j in range(1, t + 1)
+        )
+
+    return f(len(demands))
+
+if __name__ == "__main__":
+    demands = [20, 50, 30, 40]
+    print("=" * 60)
+    print(" Wagner-Whitin 记忆化搜索递归")
+    print("=" * 60)
+    cost = wagner_whitin_memo(demands)
+    print(f"自顶向下求解成本: {cost} 元")
+    print("=" * 60)`,
+
+    numpyVectorized: `"""
+Wagner-Whitin 批量模型：NumPy 构造上三角区间生产与持有成本矩阵
+"""
+import numpy as np
+
+def wagner_whitin_numpy(demands: List[int], K: int = 80, c: int = 2, h: int = 1) -> int:
+    T = len(demands)
+    d = np.array(demands, dtype=np.int64)
+    # 构造区间代价矩阵 C[j-1, t-1]: 在周期 j 开工满足 [j, t] 需求的开销
+    C = np.full((T, T), 10**8, dtype=np.int64)
+    for j in range(1, T + 1):
+        for t in range(j, T + 1):
+            qty = np.sum(d[j - 1 : t])
+            k_indices = np.arange(j, t + 1)
+            hold = np.sum(h * (k_indices - j) * d[k_indices - 1])
+            C[j - 1, t - 1] = K + c * qty + hold
+            
+    f = np.zeros(T + 1, dtype=np.int64)
+    for t in range(1, T + 1):
+        j_indices = np.arange(t)
+        f[t] = np.min(f[j_indices] + C[j_indices, t - 1])
+        
+    return int(f[T])
+
+if __name__ == "__main__":
+    demands = [20, 50, 30, 40]
+    print("=" * 60)
+    print(" Wagner-Whitin NumPy 矩阵向量化")
+    print("=" * 60)
+    cost = wagner_whitin_numpy(demands)
+    print(f"NumPy 矩阵求解最小总开销: {cost} 元")
+    print("=" * 60)`,
   },
   solver: (params) => {
     const demands: number[] = Array.isArray(params.demands)
@@ -1361,16 +2187,199 @@ export const investmentPortfolioPreset: DPProblemPreset = {
     },
   ],
   pythonCode: {
-    iterative2D: `# 多阶段资产配置 DP 模型
+    iterative2D: `"""
+多阶段资本预算与投资组合决策：离散财富网格动态规划 (2D Backward DP)
+支持独立复制并在本地 Python 3.8+ / NumPy 环境中直接执行
+在稳健固定收益债券 (年化10%增值) 与创新阶梯实业标的 C 之间进行跨期动态权衡与再投资。
+"""
+import numpy as np
+from typing import List, Tuple, Dict, Any
+
+def multi_period_investment_2d(W0: int = 6, T: int = 3, return_c: List[float] = None) -> Tuple[float, List[Dict[str, Any]], np.ndarray]:
+    """
+    离散财富网格自底向上逆向递推求解多阶段投资决策
+    :param W0: 初始资本（万元）
+    :param T: 规划投资年数
+    :param return_c: 标的C阶梯投入产出效益表
+    :return: (期末预期最大财富, 各年度资产配置决策链, DP财富价值矩阵)
+    """
+    if return_c is None:
+        return_c = [0, 1.25, 2.45, 3.6, 4.7, 5.75, 6.75, 7.7, 8.6, 9.4, 10.1]
+        
+    # dp[r][w]: 第 r 阶段（自期末倒数）持有财富 w 时的期末折现总价值
+    dp = np.zeros((T + 1, W0 + 1), dtype=np.float64)
+    choice = [[{"bond": 0, "venture": 0} for _ in range(W0 + 1)] for _ in range(T + 1)]
+    
+    # 边界条件：第 T+1 年末（r=0），持有财富 w 万元的清算价值即为 w
+    for w in range(W0 + 1):
+        dp[0][w] = float(w)
+        
+    # 逆向递推：r 从 1 到 T (对应第 T 年到第 1 年)
+    for r in range(1, T + 1):
+        for w in range(W0 + 1):
+            max_val = 0.0
+            best_b, best_v = w, 0
+            
+            # 枚举分配给实业标的 C 的资金 v (0 <= v <= w)，余下 b = w - v 投向稳健固收
+            for v in range(w + 1):
+                b = w - v
+                gain_c = return_c[v] if v < len(return_c) else float(v)
+                next_wealth_raw = b * 1.1 + gain_c
+                # 离散财富状态取整映射
+                next_wealth_int = min(W0, int(round(next_wealth_raw)))
+                future_val = dp[r - 1][next_wealth_int] * (next_wealth_raw / (next_wealth_int if next_wealth_int > 0 else 1.0))
+                
+                if future_val > max_val:
+                    max_val = future_val
+                    best_b = b
+                    best_v = v
+                    
+            dp[r][w] = round(max_val, 2)
+            choice[r][w] = {"bond": best_b, "venture": best_v}
+            
+    # 正向重构最优资产配置路径
+    investment_plan = []
+    cur_w = W0
+    for yr in range(1, T + 1):
+        r = T - yr + 1
+        alloc = choice[r][cur_w]
+        v = alloc["venture"]
+        b = alloc["bond"]
+        gain_c = return_c[v] if v < len(return_c) else float(v)
+        step_output = round(b * 1.1 + gain_c, 2)
+        
+        investment_plan.append({
+            "year": yr,
+            "start_wealth": cur_w,
+            "venture_invest": v,
+            "bond_invest": b,
+            "expected_next_wealth": step_output
+        })
+        cur_w = min(W0, int(round(step_output)))
+        
+    return float(dp[T][W0]), investment_plan, dp
+
+if __name__ == "__main__":
+    initial_wealth = 6
+    years = 3
+    
+    print("=" * 60)
+    print(" 运筹学动态规划：多阶段资本预算与投资组合决策 (2D Backward DP)")
+    print("=" * 60)
+    print(f"初始总资本 W_0 = {initial_wealth} 万元 | 规划年限 T = {years} 年\\n")
+    
+    max_wealth, plan, dp_mat = multi_period_investment_2d(initial_wealth, years)
+    print(f"第 {years} 年末预期最大财富 f* = {max_wealth} 万元")
+    print("各年度资产优化配置方案:")
+    for step in plan:
+        print(f"  -> 第 {step['year']} 年初 (持有 {step['start_wealth']} 万元):")
+        print(f"     实业标的 C 投入: {step['venture_invest']} 万元 | 稳健固收投入: {step['bond_invest']} 万元 -> 次年预期产出: {step['expected_next_wealth']} 万元")
+        
+    print(f"\\n逆向递推 DP 财富价值评估矩阵:")
+    print(dp_mat)
+    print("=" * 60)`,
+
+    rolling1D: `"""
+多阶段资本预算：一维滚动数组逆向递推
+"""
+from typing import List
+
+def multi_period_investment_1d(W0: int = 6, T: int = 3, return_c: List[float] = None) -> float:
+    if return_c is None:
+        return_c = [0, 1.25, 2.45, 3.6, 4.7, 5.75, 6.75, 7.7, 8.6, 9.4, 10.1]
+        
+    dp = [float(w) for w in range(W0 + 1)]
+    
+    for r in range(1, T + 1):
+        new_dp = [0.0] * (W0 + 1)
+        for w in range(W0 + 1):
+            max_val = 0.0
+            for v in range(w + 1):
+                b = w - v
+                gain_c = return_c[v] if v < len(return_c) else float(v)
+                next_w_raw = b * 1.1 + gain_c
+                next_w_int = min(W0, int(round(next_w_raw)))
+                f_val = dp[next_w_int] * (next_w_raw / (next_w_int if next_w_int > 0 else 1.0))
+                if f_val > max_val:
+                    max_val = f_val
+            new_dp[w] = round(max_val, 2)
+        dp = new_dp
+        
+    return dp[W0]
+
+if __name__ == "__main__":
+    print("=" * 60)
+    print(" 多阶段资本预算 1D 滚动数组空间压缩")
+    print("=" * 60)
+    ans = multi_period_investment_1d(6, 3)
+    print(f"1D 压缩递推期末期望最大财富: {ans} 万元")
+    print("=" * 60)`,
+
+    memoizedRecursion: `"""
+多阶段资本预算：自顶向下记忆化递归
+"""
+from functools import lru_cache
+from typing import List
+
+def multi_period_investment_memo(W0: int = 6, T: int = 3) -> float:
+    return_c = (0, 1.25, 2.45, 3.6, 4.7, 5.75, 6.75, 7.7, 8.6, 9.4, 10.1)
+    
+    @lru_cache(maxsize=None)
+    def v_stage(r: int, w: int) -> float:
+        if r == 0:
+            return float(w)
+        best = 0.0
+        for v in range(w + 1):
+            b = w - v
+            gain = return_c[v] if v < len(return_c) else float(v)
+            next_w_raw = b * 1.1 + gain
+            next_w_int = min(W0, int(round(next_w_raw)))
+            f_val = v_stage(r - 1, next_w_int) * (next_w_raw / (next_w_int if next_w_int > 0 else 1.0))
+            if f_val > best:
+                best = f_val
+        return round(best, 2)
+
+    return v_stage(T, W0)
+
+if __name__ == "__main__":
+    print("=" * 60)
+    print(" 多阶段资本预算 记忆化递归求解")
+    print("=" * 60)
+    res = multi_period_investment_memo(6, 3)
+    print(f"记忆化递归求得期末最大财富: {res} 万元")
+    print("=" * 60)`,
+
+    numpyVectorized: `"""
+多阶段资本预算：NumPy 向量化资产组合配置
+"""
 import numpy as np
 
-def multi_period_investment(W0=6, T=3):
-    # 离散财富状态网格
-    # 返回期末最大财富与各阶段配置比例
-    pass`,
-    rolling1D: `# 滚动数组实现`,
-    memoizedRecursion: `# 递归带备忘录`,
-    numpyVectorized: `# NumPy 向量化矩阵优化`,
+def multi_period_investment_numpy(W0: int = 6, T: int = 3) -> float:
+    return_c = np.array([0, 1.25, 2.45, 3.6, 4.7, 5.75, 6.75, 7.7, 8.6, 9.4, 10.1], dtype=np.float64)
+    dp = np.arange(W0 + 1, dtype=np.float64)
+    
+    for r in range(1, T + 1):
+        next_dp = np.zeros(W0 + 1, dtype=np.float64)
+        for w in range(W0 + 1):
+            v_arr = np.arange(w + 1)
+            b_arr = w - v_arr
+            g_c = return_c[v_arr]
+            raw_w = b_arr * 1.1 + g_c
+            int_w = np.clip(np.round(raw_w).astype(int), 0, W0)
+            factors = np.where(int_w > 0, raw_w / int_w, 1.0)
+            values = dp[int_w] * factors
+            next_dp[w] = np.max(values)
+        dp = next_dp
+        
+    return float(round(dp[W0], 2))
+
+if __name__ == "__main__":
+    print("=" * 60)
+    print(" 多阶段资本预算 NumPy 向量化")
+    print("=" * 60)
+    ans = multi_period_investment_numpy(6, 3)
+    print(f"NumPy 向量化求解结果: {ans} 万元")
+    print("=" * 60)`,
   },
   solver: (params) => {
     const W0 = Math.min(10, Math.max(3, Number(params.initialCapital) || 6));
